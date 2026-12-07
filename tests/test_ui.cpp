@@ -3411,6 +3411,53 @@ private slots:
         closeAndFlush(window);
     }
 
+    void pathBarSuggestsWhatZoxideKnows()
+    {
+        // Words typed in the path bar list the folders zoxide knows for them
+        // under it: ↑ and ↓ pick one (going round), ⏎ goes there, Tab takes
+        // its path to type on from, and Escape leaves it all.
+        QTemporaryDir dir, stub;
+        QDir(dir.path()).mkpath("alpha");
+        QDir(dir.path()).mkpath("projects/folio");
+        QDir(dir.path()).mkpath("projects/omarchy");
+        const auto restore = stubZoxide(stub.path(), {dir.filePath("projects/folio"), dir.filePath("projects/omarchy")});
+        FolioWindowFixture f(dir.path(), dir.path(), QStringLiteral("columns"), QSize(900, 600), 2);
+        QVERIFY(f.ready);
+        Backend *backend = f.backend;
+        QQuickWindow *window = f.window;
+        QQuickItem *pane = f.pane;
+        QObject *list = window->findChild<QObject *>("suggestionList");
+        QVERIFY(list);
+
+        // The path itself suggests nothing.
+        QTest::keyClick(window, Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(pane->property("editingPath").toBool());
+        QTest::qWait(50);
+        QVERIFY(!list->property("visible").toBool());
+
+        typeText(window, "proj");
+        QTRY_VERIFY(list->property("visible").toBool());
+        QCOMPARE(backend->zoxide()->matches().size(), 2);
+        QTest::keyClick(window, Qt::Key_Up);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(backend->path(), dir.filePath("projects/omarchy"));
+        QTRY_VERIFY(!pane->property("editingPath").toBool());
+        QVERIFY(!list->property("visible").toBool());
+        QVERIFY(backend->zoxide()->matches().isEmpty());
+
+        // The folder shown isn't suggested.
+        QTest::keyClick(window, Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(pane->property("editingPath").toBool());
+        typeText(window, "proj");
+        QTRY_COMPARE(backend->zoxide()->matches().size(), 1);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(!list->property("visible").toBool());
+        QCOMPARE(window->activeFocusItem()->property("text").toString(), dir.filePath("projects/folio") + "/");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!pane->property("editingPath").toBool());
+        QCOMPARE(backend->path(), dir.filePath("projects/omarchy"));
+    }
+
     void ctrlLReselectsOpenPathBarAndRespectsModals()
     {
         QTemporaryDir dir;
