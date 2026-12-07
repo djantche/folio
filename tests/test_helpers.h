@@ -301,15 +301,24 @@ inline void write(const QString &path, const QByteArray &data)
 
 // A zoxide in `folder` that writes each run's arguments, one run a line, to
 // `folder`/runs and answers a query with `folders`, one a line, as zoxide
-// lists them. Folio runs it until the guard goes, then no zoxide again.
-[[nodiscard]] inline auto stubZoxide(const QString &folder, const QStringList &folders)
+// lists them: all of them, or with `filter` those holding the words, in
+// order, as zoxide matches them; after `delay` seconds. Folio runs it until
+// the guard goes, then no zoxide again.
+[[nodiscard]] inline auto stubZoxide(const QString &folder, const QStringList &folders, bool filter = false,
+                                     const QByteArray &delay = "0")
 {
     const QString runs = folder + "/runs";
-    QByteArray answer;
+    QByteArray known;
     for (const QString &f : folders)
-        answer += "printf '%s\\n' '" + f.toUtf8() + "'\n";
+        known += f.toUtf8() + "\n";
+    write(folder + "/known", known);
+    const QByteArray answer = filter
+        ? "while [ \"$1\" != -- ]; do shift; done; shift\npattern=''\n"
+          "for w in \"$@\"; do pattern=\"$pattern.*$w\"; done\n"
+          "grep -i -- \"${pattern:-.}\" '" + folder.toUtf8() + "/known'\n"
+        : "cat '" + folder.toUtf8() + "/known'\n";
     write(folder + "/zoxide", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + runs.toUtf8()
-                                  + "'\n[ \"$1\" = query ] || exit 0\n" + answer);
+                                  + "'\n[ \"$1\" = query ] || exit 0\nsleep " + delay + "\n" + answer);
     QFile::setPermissions(folder + "/zoxide", QFile::permissions(folder + "/zoxide") | QFile::ExeOwner);
     Zoxide::setProgram(folder + "/zoxide");
     return qScopeGuard([] { Zoxide::setProgram({}); });

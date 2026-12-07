@@ -657,7 +657,10 @@ private slots:
         Zoxide *zoxide = backend.zoxide();
 
         backend.suggest("proj ect");
+        QVERIFY(zoxide->pending());
         QTRY_COMPARE(zoxide->matches().size(), Zoxide::Limit);
+        QVERIFY(!zoxide->pending());
+        QCOMPARE(zoxide->text(), QString("proj ect"));
         QTRY_VERIFY(zoxideRuns(stub.path()).contains("query --list --exclude " + here + " -- proj ect"));
         const QVariantMap notes = zoxide->matches().at(0).toMap();
         QCOMPARE(notes.value("path").toString(), home.filePath("work/notes"));
@@ -704,10 +707,27 @@ private slots:
         QTRY_VERIFY(backend.zoxide()->matches().isEmpty());
     }
 
+    void lookupsThatHangEnd()
+    {
+        // A zoxide that doesn't answer is ended, leaving what's known
+        // without it, so the path bar isn't held up.
+        QTemporaryDir home, stub;
+        QDir(home.path()).mkpath("notes");
+        const auto restore = stubZoxide(stub.path(), {"/srv/never"}, false, "30");
+        Backend backend(home.path());
+        backend.navigate(home.path());
+        backend.suggest("notes");
+        QVERIFY(backend.zoxide()->pending());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.zoxide()->pending(), Zoxide::Timeout + 3000);
+        QCOMPARE(backend.zoxide()->text(), QString("notes"));
+        QCOMPARE(backend.zoxide()->matches().size(), 1);
+        QCOMPARE(backend.zoxide()->matches().at(0).toMap().value("path").toString(), home.filePath("notes"));
+    }
+
     void foldersGoneToAreAddedToZoxide()
     {
         // Each local folder gone to counts for zoxide, as a cd would; a view
-        // isn't a folder `z` could go to.
+        // or the trash isn't a folder `z` could go to.
         QTemporaryDir home, stub, data;
         const auto restoreData = dataHomeAt(data.path());
         QDir(home.path()).mkpath("a/b");
@@ -717,6 +737,8 @@ private slots:
         backend.navigate(home.filePath("a/b"));
         backend.back();
         backend.navigate(FolderModel::recentPath());
+        backend.navigate(QDir::cleanPath(FileOps::homeTrash() + "/files"));
+        QTRY_VERIFY(FolderModel::isTrash(backend.path()));
         QTRY_COMPARE(zoxideRuns(stub.path()).size(), 3);
         QTest::qWait(100);
         const QStringList runs = zoxideRuns(stub.path());

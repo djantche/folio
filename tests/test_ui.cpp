@@ -3458,6 +3458,73 @@ private slots:
         QCOMPARE(backend->path(), dir.filePath("projects/omarchy"));
     }
 
+    void enterWaitsForTheAnswerToWhatsTyped()
+    {
+        // Typed quickly, ⏎ goes where what's typed points once zoxide has
+        // answered it, never to a row listed for an earlier text, even one
+        // picked further down than the new answer reaches.
+        QTemporaryDir dir, stub;
+        QDir(dir.path()).mkpath("alpha");
+        QDir(dir.path()).mkpath("projects/folio");
+        QDir(dir.path()).mkpath("projects/omarchy");
+        const auto restore = stubZoxide(stub.path(), {dir.filePath("projects/folio"), dir.filePath("projects/omarchy")},
+                                        true, "0.4");
+        FolioWindowFixture f(dir.path(), dir.path(), QStringLiteral("columns"), QSize(900, 600), 2);
+        QVERIFY(f.ready);
+        QQuickWindow *window = f.window;
+        QObject *list = window->findChild<QObject *>("suggestionList");
+        QVERIFY(list);
+
+        QTest::keyClick(window, Qt::Key_G, Qt::ControlModifier);
+        QTRY_COMPARE(f.backend->zoxide()->matches().size(), 2);
+        QTRY_VERIFY(list->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Up);
+        typeText(window, "alpha");
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(f.backend->zoxide()->pending());
+        QCOMPARE(f.backend->path(), dir.path());
+        QTRY_COMPARE(f.backend->path(), dir.filePath("alpha"));
+        QTRY_VERIFY(!f.pane->property("editingPath").toBool());
+    }
+
+    void suggestionsScrollInASmallWindow()
+    {
+        // At twice the text size, eight rows are more than a small window
+        // holds: the list ends at the window's edge and scrolls, keeping the
+        // row picked in view.
+        QTemporaryDir dir, stub;
+        QStringList known;
+        for (int i = 0; i < 8; ++i) {
+            QDir(dir.path()).mkpath("projects/p" + QString::number(i));
+            known << dir.filePath("projects/p" + QString::number(i));
+        }
+        const auto restore = stubZoxide(stub.path(), known);
+        const QString config = QFile::decodeName(qgetenv("XDG_CONFIG_HOME"));
+        QDir(config).mkpath("omarchy");
+        write(config + "/omarchy/shell.toml", "[font]\nbase-size = 24\n");
+        FolioWindowFixture f(dir.path(), dir.path(), QStringLiteral("columns"), QSize(900, 460), 1);
+        QVERIFY(f.ready);
+        f.theme.followSystemFont();
+        QTRY_COMPARE(f.theme.textScale(), 2.0);
+        QQuickWindow *window = f.window;
+        QObject *list = window->findChild<QObject *>("suggestionList");
+        QQuickItem *view = window->findChild<QQuickItem *>("suggestionView");
+        QVERIFY(list && view);
+
+        QTest::keyClick(window, Qt::Key_G, Qt::ControlModifier);
+        QTRY_COMPARE(f.backend->zoxide()->matches().size(), 8);
+        QTRY_VERIFY(list->property("visible").toBool());
+        QTRY_VERIFY(view->property("count").toInt() == 8);
+        const qreal height = list->property("height").toReal();
+        QVERIFY2(height < list->property("implicitHeight").toReal(), qPrintable(QString::number(height)));
+        const QQuickItem *popupItem = view->parentItem();
+        QVERIFY(popupItem->mapToScene(QPointF(0, popupItem->height())).y() <= window->height());
+        QCOMPARE(view->property("contentY").toReal(), 0.0);
+        // ↑ from the first goes round to the last, which scrolls into view.
+        QTest::keyClick(window, Qt::Key_Up);
+        QTRY_VERIFY(view->property("contentY").toReal() > 0);
+    }
+
     void ctrlGJumpsToWhatZoxideKnows()
     {
         // Ctrl+G opens the path bar empty, saying what to type, on zoxide's

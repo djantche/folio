@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTimer>
 #include <optional>
 
 // Unset, zoxide is looked for on PATH; the tests set it.
@@ -52,10 +53,11 @@ QVariantMap Zoxide::match(const QString &path, const QString &home) {
             {QStringLiteral("folder"), QFileInfo(path).isDir()}};
 }
 
-void Zoxide::setMatches(const QVariantList &matches) {
-    if (matches == m_matches)
+void Zoxide::setMatches(const QVariantList &matches, const QString &text) {
+    if (matches == m_matches && text == m_text)
         return;
     m_matches = matches;
+    m_text = text;
     emit matchesChanged();
 }
 
@@ -66,6 +68,7 @@ void Zoxide::stop() {
     // process still runs complains, and leaves it to linger.
     QProcess *process = m_running;
     m_running = nullptr;
+    emit matchesChanged();
     process->disconnect(this);
     if (process->state() == QProcess::NotRunning) {
         process->deleteLater();
@@ -77,7 +80,7 @@ void Zoxide::stop() {
 
 void Zoxide::clear() {
     stop();
-    setMatches({});
+    setMatches({}, {});
 }
 
 void Zoxide::query(const QString &text, const QString &current, const QString &home) {
@@ -85,7 +88,7 @@ void Zoxide::query(const QString &text, const QString &current, const QString &h
     // flicker away at every key.
     stop();
     if (looksLikePath(text)) {
-        setMatches({});
+        setMatches({}, text);
         return;
     }
 
@@ -105,7 +108,7 @@ void Zoxide::query(const QString &text, const QString &current, const QString &h
 
     const QString zoxide = program();
     if (zoxide.isEmpty()) {
-        setMatches(found);
+        setMatches(found, text);
         return;
     }
     QStringList args{QStringLiteral("query"), QStringLiteral("--list")};
@@ -116,12 +119,13 @@ void Zoxide::query(const QString &text, const QString &current, const QString &h
 
     auto *process = new QProcess(this);
     m_running = process;
+    emit matchesChanged();
     process->setProgram(zoxide);
     process->setArguments(args);
     // zoxide says nothing useful on its standard error when nothing
     // matches (and exits 1); it's left out of the window.
     process->setStandardErrorFile(QProcess::nullDevice());
-    connect(process, &QProcess::finished, this, [this, process, found, seen, home]() mutable {
+    connect(process, &QProcess::finished, this, [this, process, found, seen, home, text]() mutable {
         const QStringList lines = QString::fromUtf8(process->readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
         for (const QString &line : lines) {
             if (found.size() >= Limit)
@@ -134,15 +138,18 @@ void Zoxide::query(const QString &text, const QString &current, const QString &h
         }
         m_running = nullptr;
         process->deleteLater();
-        setMatches(found);
+        setMatches(found, text);
     });
-    connect(process, &QProcess::errorOccurred, this, [this, process, found](QProcess::ProcessError error) {
+    connect(process, &QProcess::errorOccurred, this, [this, process, found, text](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)
             return;
         m_running = nullptr;
         process->deleteLater();
-        setMatches(found);
+        setMatches(found, text);
     });
+    // The path bar waits for the answer to what's typed before ⏎ goes
+    // anywhere, so a lookup that hangs mustn't hold it up for long.
+    QTimer::singleShot(Timeout, process, [process] { process->kill(); });
     process->start();
 }
 
