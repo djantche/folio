@@ -14,6 +14,8 @@ Rectangle {
     // Words that aren't a path are looked up in zoxide, and the folders it
     // knows for them are listed below, the best first (see Zoxide).
     property bool editing: false
+    // Opened to jump (Ctrl+G) rather than to edit the path.
+    property bool jumping: false
     // The suggestion ⏎ goes to, which ↑ and ↓ move; -1 for none.
     property int suggestion: 0
     readonly property var suggestions: editing ? backend.zoxide.matches : []
@@ -30,6 +32,7 @@ Rectangle {
         searchDelay.stop()
         if (backend.folder.query.length === 0 && backend.folder.narrow.length === 0)
             searchField.text = ""
+        jumping = false
         if (!editing) {
             pathField.text = backend.typedPath()
             editing = true
@@ -42,6 +45,7 @@ Rectangle {
     // listed straight away: the path bar as a way to jump.
     function jump() {
         editPath()
+        jumping = true
         pathField.clear()
         suggest()
     }
@@ -60,6 +64,7 @@ Rectangle {
     }
     function stopEditing() {
         editing = false
+        jumping = false
         backend.stopSuggesting()
         editDone()
     }
@@ -159,7 +164,8 @@ Rectangle {
             Layout.fillWidth: true
             visible: bar.editing
             font.pixelSize: Math.round(14 * theme.textScale)
-            placeholderText: qsTr("A folder, or a server's address like sftp://host/")
+            placeholderText: bar.jumping ? qsTr("A folder you've been to, or a path")
+                                         : qsTr("A folder, or a server's address like sftp://host/")
             onAccepted: {
                 if (bar.suggesting && bar.suggestion >= 0)
                     bar.takeSuggestion(bar.suggestion)
