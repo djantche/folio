@@ -61,6 +61,8 @@ signals:
 private:
     // Ends the lookup running, leaving the matches as they are.
     void stop();
+    // The lookup running answers `text` with `matches`.
+    void answer(const QVariantList &matches, const QString &text);
     void setMatches(const QVariantList &matches, const QString &text);
     static QVariantMap match(const QString &path, const QString &home);
 

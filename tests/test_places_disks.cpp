@@ -690,6 +690,13 @@ private slots:
 
         backend.suggest("");
         QTRY_VERIFY(!zoxide->matches().isEmpty());
+        // The same text looked up again, answered the same, still says
+        // when its lookup is over.
+        QSignalSpy changes(zoxide, &Zoxide::matchesChanged);
+        backend.suggest("");
+        QVERIFY(zoxide->pending());
+        QTRY_VERIFY(!zoxide->pending());
+        QCOMPARE(changes.size(), 2);
         backend.stopSuggesting();
         QVERIFY(zoxide->matches().isEmpty());
     }

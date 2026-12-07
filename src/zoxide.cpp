@@ -61,6 +61,15 @@ void Zoxide::setMatches(const QVariantList &matches, const QString &text) {
     emit matchesChanged();
 }
 
+void Zoxide::answer(const QVariantList &matches, const QString &text) {
+    // The lookup is over, which is news even when it found what was there
+    // already (the same text looked up again): `pending` changes.
+    m_running = nullptr;
+    m_matches = matches;
+    m_text = text;
+    emit matchesChanged();
+}
+
 void Zoxide::stop() {
     if (!m_running)
         return;
@@ -136,16 +145,14 @@ void Zoxide::query(const QString &text, const QString &current, const QString &h
             seen << path;
             found << match(path, home);
         }
-        m_running = nullptr;
         process->deleteLater();
-        setMatches(found, text);
+        answer(found, text);
     });
     connect(process, &QProcess::errorOccurred, this, [this, process, found, text](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)
             return;
-        m_running = nullptr;
         process->deleteLater();
-        setMatches(found, text);
+        answer(found, text);
     });
     // The path bar waits for the answer to what's typed before ⏎ goes
     // anywhere, so a lookup that hangs mustn't hold it up for long.

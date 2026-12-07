@@ -3548,6 +3548,9 @@ private slots:
         QCOMPARE(field->property("text").toString(), QString());
         QCOMPARE(field->property("placeholderText").toString(), QString("A folder you've been to, or a path"));
         QCOMPARE(backend->zoxide()->matches().size(), 2);
+        // Asked again, zoxide answers the same, and ⏎ still goes.
+        QTest::keyClick(window, Qt::Key_G, Qt::ControlModifier);
+        QTRY_VERIFY(!backend->zoxide()->pending());
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(backend->path(), dir.filePath("projects/folio"));
         QTRY_VERIFY(!pane->property("editingPath").toBool());
